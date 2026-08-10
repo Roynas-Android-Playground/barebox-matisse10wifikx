@@ -53,6 +53,9 @@ struct dwmci_idmac {
 #define EXYNOS7870_MPSCTRL_NS_READ	BIT(5)
 #define EXYNOS7870_MPSCTRL_NS_WRITE	BIT(4)
 #define EXYNOS7870_MPSCTRL_VALID	BIT(0)
+#define EXYNOS7870_CLKSEL64		0x0a8
+#define EXYNOS7870_CLKSEL_TIMING_MASK	0x07070007
+#define EXYNOS7870_CLKSEL_SDR_TIMING	0x03040000
 
 static inline int dwmci_use_pio(struct dwmci_host *host)
 {
@@ -610,6 +613,11 @@ static int dw_mmc_probe(struct device *dev)
 			     EXYNOS7870_MPSCTRL_NS_READ |
 			     EXYNOS7870_MPSCTRL_NS_WRITE |
 			     EXYNOS7870_MPSCTRL_VALID);
+
+		dwmci_writel(host, EXYNOS7870_CLKSEL64,
+			     (dwmci_readl(host, EXYNOS7870_CLKSEL64) &
+			      ~EXYNOS7870_CLKSEL_TIMING_MASK) |
+			     EXYNOS7870_CLKSEL_SDR_TIMING);
 	}
 
 	host->idmac = dma_alloc_coherent(DMA_DEVICE_BROKEN,
