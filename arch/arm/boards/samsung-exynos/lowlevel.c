@@ -10,8 +10,15 @@
 #include <asm/sections.h>
 #include <asm/cache.h>
 #include <asm/mmu.h>
+#include <io.h>
+
+#define EXYNOS7870_UART2		IOMEM(0x13820000)
+#define S3C2410_UTRSTAT		0x10
+#define S3C2410_UTXH		0x20
+#define S3C2410_UTRSTAT_TXE	BIT(1)
 
 extern char __dtb_exynos8895_dreamlte_start[];
+extern char __dtb_exynos7870_matisse10wifikx_start[];
 extern char __dtb_exynos990_x1s_start[];
 
 /* called from assembly */
@@ -47,6 +54,28 @@ static bool is_model(const void *fdt, const char *prefix)
 	return true;
 }
 
+static void matisse_uart_putc(char c)
+{
+	unsigned int timeout = 1000000;
+
+	while (timeout &&
+	       !(readl(EXYNOS7870_UART2 + S3C2410_UTRSTAT) &
+	         S3C2410_UTRSTAT_TXE))
+		timeout--;
+
+	if (timeout)
+		writel(c, EXYNOS7870_UART2 + S3C2410_UTXH);
+}
+
+static void matisse_uart_puts(const char *str)
+{
+	while (*str) {
+		if (*str == '\n')
+			matisse_uart_putc('\r');
+		matisse_uart_putc(*str++);
+	}
+}
+
 static noinline void exynos_continue(void *downstream_fdt)
 {
 	void *fdt;
@@ -56,6 +85,9 @@ static noinline void exynos_continue(void *downstream_fdt)
 	/* select device tree dynamically */
 	if (is_model(downstream_fdt, "Samsung DREAMLTE")) {
 		__dtb_start = __dtb_exynos8895_dreamlte_start;
+	} else if (is_model(downstream_fdt, "Samsung MATISSE10 WIFI KOR")) {
+		matisse_uart_puts("[barebox] SM-T536 lowlevel entry\n");
+		__dtb_start = __dtb_exynos7870_matisse10wifikx_start;
 	} else if (is_model(downstream_fdt, "Samsung X1S")) {
 		__dtb_start = __dtb_exynos990_x1s_start;
 	} else {

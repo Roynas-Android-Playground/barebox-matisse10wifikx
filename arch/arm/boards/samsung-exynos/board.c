@@ -55,6 +55,7 @@ static inline int exynos_init(struct device *dev)
 
 static const struct of_device_id exynos_of_match[] = {
 	{ .compatible = "samsung,dreamlte" },
+	{ .compatible = "samsung,matisse10wifikx" },
 	{ .compatible = "samsung,x1s" },
 	{ /* Sentinel */},
 };

@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: GPL-2.0 OR BSD-3-Clause
+/*
+ * Samsung Galaxy Tab Advanced 4 (SM-T536) Barebox device tree wrapper
+ */
+
+/dts-v1/;
+#include <arm64/exynos/exynos7870-matisse10wifikx.dts>
+
+/ {
+	barebox,deep-probe;
+};
