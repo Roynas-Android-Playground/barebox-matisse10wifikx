@@ -8,4 +8,27 @@
 
 / {
 	barebox,deep-probe;
+
+	/* Describe inherited S-Boot clock rates without reprogramming the CMUs. */
+	mmc0_biu_clk: mmc0-biu-clock {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <200000000>;
+	};
+
+	mmc0_ciu_clk: mmc0-ciu-clock {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <800000000>;
+	};
+};
+
+&mmc0 {
+	clocks = <&mmc0_biu_clk>, <&mmc0_ciu_clk>;
+	clock-names = "biu", "ciu";
+
+	/delete-property/ pinctrl-names;
+	/delete-property/ pinctrl-0;
+	/delete-property/ vmmc-supply;
+	/delete-property/ vqmmc-supply;
 };

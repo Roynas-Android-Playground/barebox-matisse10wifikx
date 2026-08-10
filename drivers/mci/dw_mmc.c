@@ -46,6 +46,14 @@ struct dwmci_idmac {
 	uint32_t next_addr;
 };
 
+#define EXYNOS7870_MPSBEGIN0		0x1200
+#define EXYNOS7870_MPSEND0		0x1204
+#define EXYNOS7870_MPSCTRL0		0x120c
+#define EXYNOS7870_MPSCTRL_SECURE_WRITE	BIT(6)
+#define EXYNOS7870_MPSCTRL_NS_READ	BIT(5)
+#define EXYNOS7870_MPSCTRL_NS_WRITE	BIT(4)
+#define EXYNOS7870_MPSCTRL_VALID	BIT(0)
+
 static inline int dwmci_use_pio(struct dwmci_host *host)
 {
 	return IS_ENABLED(CONFIG_MCI_DW_PIO);
@@ -592,6 +600,18 @@ static int dw_mmc_probe(struct device *dev)
 		return PTR_ERR(iores);
 	host->ioaddr = IOMEM(iores->start);
 
+	if (of_device_is_compatible(dev->of_node,
+				    "samsung,exynos7870-dw-mshc-smu")) {
+		/* Match Linux's non-encrypted, non-secure SMU aperture. */
+		dwmci_writel(host, EXYNOS7870_MPSBEGIN0, 0);
+		dwmci_writel(host, EXYNOS7870_MPSEND0, U32_MAX);
+		dwmci_writel(host, EXYNOS7870_MPSCTRL0,
+			     EXYNOS7870_MPSCTRL_SECURE_WRITE |
+			     EXYNOS7870_MPSCTRL_NS_READ |
+			     EXYNOS7870_MPSCTRL_NS_WRITE |
+			     EXYNOS7870_MPSCTRL_VALID);
+	}
+
 	host->idmac = dma_alloc_coherent(DMA_DEVICE_BROKEN,
 					 sizeof(*host->idmac) * DW_MMC_NUM_IDMACS,
 					 &host->idmac_dma);
@@ -610,8 +630,11 @@ static int dw_mmc_probe(struct device *dev)
 		host->mci.host_caps &= ~MMC_CAP_BIT_DATA_MASK;
 		host->mci.host_caps |= pdata->bus_width_caps;
 	} else if (dev->of_node) {
-		of_property_read_u32(dev->of_node, "dw-mshc-ciu-div",
-				     &host->ciu_div);
+		if (of_property_read_u32(dev->of_node, "dw-mshc-ciu-div",
+					 &host->ciu_div))
+			of_property_read_u32(dev->of_node,
+					     "samsung,dw-mshc-ciu-div",
+					     &host->ciu_div);
 	}
 
 	/* divider is 0 based in pdata and 1 based in our private struct */
@@ -646,6 +669,8 @@ static __maybe_unused struct of_device_id dw_mmc_compatible[] = {
 		.compatible = "rockchip,rk2928-dw-mshc",
 	}, {
 		.compatible = "rockchip,rk3288-dw-mshc",
+	}, {
+		.compatible = "samsung,exynos7870-dw-mshc-smu",
 	}, {
 		.compatible = "snps,dw-mshc",
 	}, {
