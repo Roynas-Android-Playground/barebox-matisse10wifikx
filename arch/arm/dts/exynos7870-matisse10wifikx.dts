@@ -26,6 +26,8 @@
 &mmc0 {
 	clocks = <&mmc0_biu_clk>, <&mmc0_ciu_clk>;
 	clock-names = "biu", "ciu";
+	/* Conservative initial validation: 1-bit SDR reads at up to 25 MHz. */
+	bus-width = <1>;
 	max-frequency = <25000000>;
 
 	/delete-property/ pinctrl-names;

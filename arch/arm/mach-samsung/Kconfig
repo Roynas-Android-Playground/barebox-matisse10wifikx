@@ -7,6 +7,7 @@ config MACH_EXYNOS
 	depends on 64BIT
 	select CPU_V8
 	select ARM_PSCI_CLIENT
+	select COMMON_CLK_OF_PROVIDER
 	select HW_HAS_PCI
 	select OF_OVERLAY
 

@@ -36,6 +36,7 @@ struct dwmci_host {
 	int ciu_div;
 	u32 fifoth_val;
 	u32 pwren_value;
+	bool fifo64_32;
 	dma_addr_t idmac_dma;
 };
 
@@ -206,10 +207,14 @@ static int dwmci_set_transfer_mode(struct dwmci_host *host,
 static int dwmci_read_data_pio(struct dwmci_host *host, struct mci_data *data)
 {
 	u32 *pdata = (u32 *)data->dest;
+	u32 tail_words[2];
 	u32 val, status, timeout;
 	u32 rcnt, rlen = 0;
+	u32 access_size = host->fifo64_32 ? 8 : 4;
+	u32 tail = (data->blocksize * data->blocks) % access_size;
 
-	for (rcnt = (data->blocksize * data->blocks)>>2; rcnt; rcnt--) {
+	for (rcnt = (data->blocksize * data->blocks) / access_size;
+	     rcnt; rcnt--) {
 		timeout = 20000;
 		status = dwmci_readl(host, DWMCI_STATUS);
 		while (--timeout
@@ -220,12 +225,37 @@ static int dwmci_read_data_pio(struct dwmci_host *host, struct mci_data *data)
 		if (!timeout) {
 			dev_err(host->mci.hw_dev, "%s: FIFO underflow timeout\n",
 			    __func__);
-			break;
+			return -ETIMEDOUT;
 		}
 
 		val = dwmci_readl(host, DWMCI_DATA);
 		*pdata++ = val;
-		rlen += 4;
+		if (host->fifo64_32) {
+			val = dwmci_readl(host, DWMCI_DATA + 4);
+			*pdata++ = val;
+		}
+		rlen += access_size;
+	}
+
+	if (tail) {
+		timeout = 20000;
+		status = dwmci_readl(host, DWMCI_STATUS);
+		while (--timeout
+		       && (status & DWMCI_STATUS_FIFO_EMPTY)) {
+			udelay(200);
+			status = dwmci_readl(host, DWMCI_STATUS);
+		}
+		if (!timeout) {
+			dev_err(host->mci.hw_dev, "%s: FIFO underflow timeout\n",
+			    __func__);
+			return -ETIMEDOUT;
+		}
+
+		tail_words[0] = dwmci_readl(host, DWMCI_DATA);
+		if (host->fifo64_32)
+			tail_words[1] = dwmci_readl(host, DWMCI_DATA + 4);
+		memcpy(pdata, tail_words, tail);
+		rlen += tail;
 	}
 	dwmci_writel(host, DWMCI_RINTSTS, DWMCI_INTMSK_RXDR);
 
@@ -235,10 +265,14 @@ static int dwmci_read_data_pio(struct dwmci_host *host, struct mci_data *data)
 static int dwmci_write_data_pio(struct dwmci_host *host, struct mci_data *data)
 {
 	u32 *pdata = (u32 *)data->src;
+	u32 tail_words[2] = {};
 	u32 status, timeout;
 	u32 wcnt, wlen = 0;
+	u32 access_size = host->fifo64_32 ? 8 : 4;
+	u32 tail = (data->blocksize * data->blocks) % access_size;
 
-	for (wcnt = (data->blocksize * data->blocks)>>2; wcnt; wcnt--) {
+	for (wcnt = (data->blocksize * data->blocks) / access_size;
+	     wcnt; wcnt--) {
 		timeout = 20000;
 		status = dwmci_readl(host, DWMCI_STATUS);
 		while (--timeout
@@ -249,10 +283,33 @@ static int dwmci_write_data_pio(struct dwmci_host *host, struct mci_data *data)
 		if (!timeout) {
 			dev_err(host->mci.hw_dev, "%s: FIFO overflow timeout\n",
 			    __func__);
-			break;
+			return -ETIMEDOUT;
 		}
 		dwmci_writel(host, DWMCI_DATA, *pdata++);
-		wlen += 4;
+		if (host->fifo64_32)
+			dwmci_writel(host, DWMCI_DATA + 4, *pdata++);
+		wlen += access_size;
+	}
+
+	if (tail) {
+		timeout = 20000;
+		status = dwmci_readl(host, DWMCI_STATUS);
+		while (--timeout
+		       && (status & DWMCI_STATUS_FIFO_FULL)) {
+			udelay(200);
+			status = dwmci_readl(host, DWMCI_STATUS);
+		}
+		if (!timeout) {
+			dev_err(host->mci.hw_dev, "%s: FIFO overflow timeout\n",
+			    __func__);
+			return -ETIMEDOUT;
+		}
+
+		memcpy(tail_words, pdata, tail);
+		dwmci_writel(host, DWMCI_DATA, tail_words[0]);
+		if (host->fifo64_32)
+			dwmci_writel(host, DWMCI_DATA + 4, tail_words[1]);
+		wlen += tail;
 	}
 	dwmci_writel(host, DWMCI_RINTSTS, DWMCI_INTMSK_TXDR);
 
@@ -400,11 +457,19 @@ dwmci_cmd(struct mci_host *mci, struct mci_cmd *cmd)
 			}
 
 			if (dwmci_use_pio(host) && (mask & DWMCI_INTMSK_RXDR)) {
-				dwmci_read_data_pio(host, data);
+				ret = dwmci_read_data_pio(host, data);
+				if (ret < 0)
+					return ret;
+				if (ret != num_bytes)
+					return -EIO;
 				mask = dwmci_readl(host, DWMCI_RINTSTS);
 			}
 			if (dwmci_use_pio(host) && (mask & DWMCI_INTMSK_TXDR)) {
-				dwmci_write_data_pio(host, data);
+				ret = dwmci_write_data_pio(host, data);
+				if (ret < 0)
+					return ret;
+				if (ret != num_bytes)
+					return -EIO;
 				mask = dwmci_readl(host, DWMCI_RINTSTS);
 			}
 		} while (!(mask & DWMCI_INTMSK_DTO));
@@ -605,6 +670,13 @@ static int dw_mmc_probe(struct device *dev)
 
 	if (of_device_is_compatible(dev->of_node,
 				    "samsung,exynos7870-dw-mshc-smu")) {
+		/*
+		 * Exynos7870 has a 64-bit FIFO that must be accessed as two
+		 * consecutive 32-bit words. A single 32-bit access does not pop
+		 * the FIFO and a native 64-bit access is not supported.
+		 */
+		host->fifo64_32 = true;
+
 		/* Match Linux's non-encrypted, non-secure SMU aperture. */
 		dwmci_writel(host, EXYNOS7870_MPSBEGIN0, 0);
 		dwmci_writel(host, EXYNOS7870_MPSEND0, U32_MAX);
