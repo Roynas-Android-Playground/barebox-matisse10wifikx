@@ -11,6 +11,7 @@
 #include <linux/sizes.h>
 #include <asm/system.h>
 #include <of_address.h>
+#include <restart.h>
 
 #define EXYNOS8895_DECON0	0x12860000
 #define EXYNOS990_DECON0	0x19050000
@@ -18,6 +19,15 @@
 #define TRIG_AUTO_MASK_EN	BIT(12)
 #define SW_TRIG_EN		BIT(8)
 #define HW_TRIG_EN		BIT(0)
+#define EXYNOS7870_PMU_BASE	IOMEM(0x10480000)
+#define EXYNOS7870_SWRESET	0x0400
+
+static void __noreturn matisse10wifikx_restart(struct restart_handler *rst,
+					       unsigned long flags)
+{
+	writel(1, EXYNOS7870_PMU_BASE + EXYNOS7870_SWRESET);
+	hang();
+}
 
 static int exynos_postcore_init(void)
 {
@@ -49,6 +59,10 @@ static inline int exynos_init(struct device *dev)
 	barebox_set_hostname("samsung-exynos");
 
 	defaultenv_append_directory(defaultenv_exynos);
+
+	if (of_machine_is_compatible("samsung,matisse10wifikx"))
+		restart_handler_register_fn("exynos7870-pmu",
+					    matisse10wifikx_restart);
 
 	return 0;
 }
