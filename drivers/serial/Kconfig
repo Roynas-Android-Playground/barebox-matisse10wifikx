@@ -118,6 +118,14 @@ config DRIVER_SERIAL_CADENCE
 	help
 	  Say Y here if you have a Cadence serial IP core.
 
+config DRIVER_SERIAL_SAMSUNG
+	bool "Samsung S3C/Exynos UART driver"
+	depends on ARCH_SAMSUNG
+	default y
+	help
+	  Console support for the Samsung S3C-style UART found in Exynos SoCs.
+	  The initial implementation preserves firmware baud and FIFO setup.
+
 config DRIVER_SERIAL_DIGIC
 	bool "Canon DIGIC serial driver"
 	depends on ARCH_DIGIC
