@@ -12,5 +12,14 @@ if test "$global.model" = "Samsung Galaxy S20 5G"; then
 	global fit_offset=0x4000000
 fi
 
+if test "$global.model" = "Samsung Galaxy Tab Advanced 4"; then
+	# S-Boot expands the gzip-wrapped FIT at its ramdisk address 0x43000000.
+	# DRAM starts at 0x40000000, so expose that payload at offset 0x03000000.
+	global fit_offset=0x3000000
+	addpart /dev/ram0 0x2000000@$global.fit_offset(fit)
+	bootm -f /dev/ram0.fit
+	exit
+fi
+
 addpart /dev/ram0 0x2000000@$global.fit_offset(fit)
 bootm -f /dev/ram0.fit
